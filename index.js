@@ -1,6 +1,6 @@
 const mongoose = require('mongoose');
 
-const Flows = require('./models/flows');
+const Flows = require('./models/nodes');
 const Credentials = require('./models/credentials');
 const Settings = require('./models/settings');
 const Library = require('./models/library');
@@ -16,15 +16,27 @@ let settings;
 let appname;
 
 module.exports = {
-  init: async function (runtime) {
-    settings = runtime.settings.mongodbSettings;
-    appname = settings.appname;
+  init: async function (nrSettings) {
+    //console.log(`[storage-mongodb] Connecting to MongoDB`);
+    settings = nrSettings.mongodbSettings || {};
 
-    if (!settings.mongoURI || !appname) {
-      throw new Error("Missing mongoURI or appname in mongodbSettings");
+    if (!settings) {
+      throw new Error("[storage-mongodb] Missing mongodbSettings in runtime settings");
     }
 
-    await mongoose.connect(settings.mongoURI, mongoose_options);
+    appname = settings.appname;
+
+    if (!settings.uri || !appname) {
+      throw new Error("[storage-mongodb] Missing uri or appname in mongodbSettings");
+    }
+
+    console.log(`[storage-mongodb] Connect to MongoDB at ${settings.uri} for app "${settings.appname}"`);
+
+    const connection = await mongoose.connect(settings.uri, mongoose_options);
+
+    console.log(`[storage-mongodb] Connected to MongoDB at ${settings.uri} for app "${settings.appname}"`);
+
+    return connection;
   },
 
   getFlows: async function () {
