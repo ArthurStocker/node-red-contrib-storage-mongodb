@@ -41,8 +41,8 @@ module.exports = {
 
   getFlows: async function () {
     const owner = settings.owner || "system";
-    const docs = await Flows.find({ appname, owner }).sort({ order: 1 });
-    return docs.map(doc => doc.node);
+    const docs = await Flows.find({ appname, '__attributes.createdBy': owner }).sort({ order: 1 });
+    return docs.map(doc => doc.content);
   },
 
   saveFlows: async function (flows, options = {}) {
@@ -50,43 +50,52 @@ module.exports = {
       throw new Error("Expected flows to be an array");
     }
 
-    const rev = options.rev || Date.now().toString();
     const ver = options.ver || "v1";
-    const owner = settings.owner || "system";
+    const rev = options.rev || Date.now().toString();
     const state = options.state || "pending commit";
+    const owner = settings.owner || "system";
 
     const docs = flows.map((flow, i) => {
       if (!flow.id) {
-        throw new Error("Missing node.id in flow document");
+        throw new Error("Missing content.id in flow document");
       }
 
       return {
-        appname,
-        owner,
         type: flow.type || "node",
         order: i,
         label: flow.label || flow.name || "",
-        ver,
-        rev,
-        node: flow,
-        state,
+        appname,
+        __version: {
+          ver,
+          rev,
+          state
+        },
         /**
          * Note:
-         * `updatedAt` and `createdAt` are set explicitly unless the flow is committed.
+         * `updated` and `created` are set explicitly unless the flow is committed.
          * This supports tracking of draft snapshots and incremental edits.
          */
-        updatedAt: state === "committed" ? undefined : new Date(),
-        createdAt: state === "committed" ? undefined : new Date()
+        __attributes: {
+          created: state === "committed" ? undefined : new Date(),
+          createdBy: owner,
+          updated: state === "committed" ? undefined : new Date(),
+          modifiedBy: owner
+        },
+        /**
+         * Note:
+         * this contains the Node-RED node
+         */
+        content: flow
       };
     });
 
     if (state === "committed") {
-      await Flows.deleteMany({ appname, owner });
+      await Flows.deleteMany({ appname, '__attributes.createdBy': owner });
       await Flows.insertMany(docs);
     } else {
       for (const doc of docs) {
         await Flows.updateOne(
-          { appname, owner, "node.id": doc.node.id },
+          { appname, '__attributes.createdBy': owner, "content.id": doc.content.id },
           { $set: doc },
           { upsert: true }
         );
@@ -96,7 +105,7 @@ module.exports = {
 
   getCredentials: async function () {
     const owner = settings.owner || "system";
-    const docs = await Credentials.find({ appname, owner });
+    const docs = await Credentials.find({ appname, '__attributes.createdBy': owner });
   
     const result = {};
     for (const doc of docs) {
@@ -107,20 +116,37 @@ module.exports = {
   },
 
   saveCredentials: async function (credentialsMap, options = {}) {
+    const ver = options.ver || "v1";
     const rev = options.rev || Date.now().toString();
-    const owner = settings.owner || "system";
     const state = options.state || "pending commit";
+    const owner = settings.owner || "system";
   
     const ops = Object.entries(credentialsMap).map(([nodeId, credentials]) => ({
       updateOne: {
-        filter: { appname, owner, nodeId },
+        filter: { appname, '__attributes.createdBy': owner, nodeId },
         update: {
           $set: {
-            credentials,
-            rev,
-            state,
-            updatedAt: state === "committed" ? undefined : new Date(),
-            createdAt: state === "committed" ? undefined : new Date()
+            __version: {
+              ver,
+              rev,
+              state
+            },
+            /**
+             * Note:
+             * `updated` and `created` are set explicitly unless the flow is committed.
+             * This supports tracking of draft snapshots and incremental edits.
+             */
+            __attributes: {
+              created: state === "committed" ? undefined : new Date(),
+              createdBy: owner,
+              updated: state === "committed" ? undefined : new Date(),
+              modifiedBy: owner
+            },
+            /**
+             * Note:
+             * this contains the Node-RED credentials
+             */
+            credentials
           }
         },
         upsert: true
@@ -134,21 +160,37 @@ module.exports = {
 
   getSettings: async function () {
     const owner = settings.owner || "system";
-    const doc = await Settings.findOne({ appname, owner });
+    const doc = await Settings.findOne({ appname, '__attributes.createdBy': owner });
     return doc?.settings || {};
   },
 
   saveSettings: async function (settingsObj, options = {}) {
+    const ver = options.ver || "v1";
     const rev = options.rev || Date.now().toString();
+    const state = options.state || "pending commit";
     const owner = settings.owner || "system";
 
     await Settings.updateOne(
       { appname, owner },
       {
         $set: {
-          settings: settingsObj,
-          updatedAt: new Date(),
-          createdAt: new Date()
+          __version: {
+            ver,
+            rev,
+            state
+          },
+          /**
+           * Note:
+           * `updated` and `created` are set explicitly unless the flow is committed.
+           * This supports tracking of draft snapshots and incremental edits.
+           */
+          __attributes: {
+            created: state === "committed" ? undefined : new Date(),
+            createdBy: owner,
+            updated: state === "committed" ? undefined : new Date(),
+            modifiedBy: owner
+          },
+          settings: settingsObj
         }
       },
       { upsert: true }
@@ -157,25 +199,42 @@ module.exports = {
 
   getLibraryEntry: async function (type, path) {
     const owner = settings.owner || "system";
-    const entry = await Library.findOne({ appname, owner, type, path });
-    return entry?.body || null;
+    const entry = await Library.findOne({ appname, '__attributes.createdBy': owner, type, path });
+    return entry?.content || null;
   },
 
-  saveLibraryEntry: async function (type, path, meta, body, options = {}) {
+  saveLibraryEntry: async function (type, path, meta, content, options = {}) {
+    const ver = options.ver || "v1";
     const rev = options.rev || Date.now().toString();
-    const owner = settings.owner || "system";
     const state = options.state || "pending commit";
+    const owner = settings.owner || "system";
 
     await Library.updateOne(
-      { appname, owner, type, path },
+      { appname, '__attributes.createdBy': owner, type, path },
       {
         $set: {
           meta,
-          body,
-          rev,
-          state,
-          updatedAt: state === "committed" ? undefined : new Date(),
-          createdAt: state === "committed" ? undefined : new Date()
+          __version: {
+            ver,
+            rev,
+            state
+          },
+          /**
+           * Note:
+           * `updated` and `created` are set explicitly unless the flow is committed.
+           * This supports tracking of draft snapshots and incremental edits.
+           */
+          __attributes: {
+            created: state === "committed" ? undefined : new Date(),
+            createdBy: owner,
+            updated: state === "committed" ? undefined : new Date(),
+            modifiedBy: owner
+          },
+          /**
+           * Note:
+           * this contains the Node-RED node
+           */
+          content
         }
       },
       { upsert: true }
@@ -188,13 +247,13 @@ module.exports = {
     const owner = settings.owner || "system";
     const update = {
       state: "committed",
-      updatedAt: undefined
+      updated: undefined
     };
 
     await Promise.all([
-      Flows.updateMany({ appname, owner, rev }, { $set: update }),
-      Credentials.updateMany({ appname, owner, rev }, { $set: update }),
-      Library.updateMany({ appname, owner, rev }, { $set: update })
+      Flows.updateMany({ appname, '__attributes.createdBy': owner, rev }, { $set: update }),
+      Credentials.updateMany({ appname, '__attributes.createdBy': owner, rev }, { $set: update }),
+      Library.updateMany({ appname, '__attributes.createdBy': owner, rev }, { $set: update })
     ]);
   }
 };
