@@ -171,7 +171,7 @@ module.exports = {
     const owner = settings.owner || "system";
 
     await Settings.updateOne(
-      { appname, owner },
+      { appname, '__attributes.createdBy': owner },
       {
         $set: {
           __version: {
